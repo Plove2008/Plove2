@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Карта слабого Wi-Fi</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f6f7f9;--card:#fff;--text:#1c1e21;--muted:#6b7280;--line:#e2e5ea;--accent:#2563eb;
+--bad:#dc2626;--mid:#d97706;--good:#16a34a;--badbg:#fee2e2;--midbg:#fef3c7;--goodbg:#dcfce7}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#14161a;--card:#1e2126;--text:#eceef1;--muted:#9aa1ab;--line:#2f343b;--accent:#6ea0ff;--badbg:#4a1d1d;--midbg:#4a3a14;--goodbg:#173a24}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.4}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:4px 0 2px}
+h2{font-size:17px;margin:0 0 10px}
+.sub{color:var(--muted);font-size:14px;margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+input,select,textarea{width:100%;padding:10px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font-family:inherit}
+.row{display:flex;gap:10px}.row>div{flex:1}
+button{padding:11px 14px;font-size:16px;border:0;border-radius:8px;background:var(--accent);color:#fff;cursor:pointer;margin-top:12px}
+button.sec{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+.err{color:var(--bad);font-size:14px;margin-top:8px;min-height:18px}
+.place{border-top:1px solid var(--line);padding:10px 0}
+.place:first-of-type{border-top:0}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.name{font-weight:600}
+.badge{padding:3px 10px;border-radius:99px;font-size:13px;font-weight:600;white-space:nowrap}
+.bad{background:var(--badbg);color:var(--bad)}.mid{background:var(--midbg);color:var(--mid)}.good{background:var(--goodbg);color:var(--good)}
+.meta{font-size:13px;color:var(--muted);margin-top:4px}
+.empty{color:var(--muted);font-size:14px}
+textarea{min-height:150px;resize:vertical}
+.legend{font-size:13px;color:var(--muted)}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<main>
+<h1>Карта слабого Wi-Fi</h1>
+<p class="sub">Вносите замеры скорости по местам в вузе и смотрите, где интернет лучше.</p>
+
+<section class="card">
+<h2>Добавить замер</h2>
+<label for="building">Корпус</label>
+<input id="building" placeholder="Например: Корпус А">
+<label for="place">Место (аудитория, библиотека…)</label>
+<input id="place" placeholder="Например: ауд. 305">
+<div class="row">
+<div><label for="time">Время суток</label>
+<select id="time"><option>утро</option><option selected>день</option><option>вечер</option></select></div>
+<div><label for="speed">Скорость, Мбит/с</label>
+<input id="speed" inputmode="decimal" placeholder="Например: 6.5"></div>
+</div>
+<button id="add">Добавить замер</button>
+<div class="err" id="err" role="alert"></div>
+</section>
+
+<section class="card">
+<h2>Рейтинг мест</h2>
+<p class="legend">Метки: меньше 5 — «плохо»; от 5 до 20 включительно — «нормально»; больше 20 — «хорошо».</p>
+<div id="list"><p class="empty">Пока нет замеров.</p></div>
+</section>
+
+<section class="card">
+<h2>Жалоба для IT-отдела</h2>
+<div class="btns">
+<button id="gen">Сформировать жалобу</button>
+<button id="copy" class="sec">Копировать</button>
+<button id="clear" class="sec">Очистить все данные</button>
+</div>
+<label for="complaint">Текст жалобы</label>
+<textarea id="complaint" readonly placeholder="Нажмите «Сформировать жалобу»"></textarea>
+<p class="legend">Инструмент не измеряет скорость сам, не чинит сеть и не хранит данные после закрытия страницы.</p>
+</section>
+</main>
+
+<script>
+var data = {}; // ключ места -> {name, speeds:[{v,t}]}
+
+function label(avg){
+  if (avg < 5) return {text:"плохо", cls:"bad"};
+  if (avg <= 20) return {text:"нормально", cls:"mid"};
+  return {text:"хорошо", cls:"good"};
+}
+function round1(x){ return Math.round(x*10)/10; }
+function fmt(x){ return String(round1(x)).replace(".", ","); }
+
+function stats(){
+  return Object.keys(data).map(function(k){
+    var p = data[k];
+    var sum = p.speeds.reduce(function(a,s){return a+s.v;},0);
+    var avg = sum / p.speeds.length;
+    return {name:p.name, speeds:p.speeds, avg:avg, label:label(avg)};
+  }).sort(function(a,b){return b.avg - a.avg;});
+}
+
+function render(){
+  var list = document.getElementById("list");
+  var st = stats();
+  if (!st.length){ list.innerHTML = '<p class="empty">Пока нет замеров.</p>'; return; }
+  list.innerHTML = "";
+  st.forEach(function(p, i){
+    var d = document.createElement("div"); d.className = "place";
+    var top = document.createElement("div"); top.className = "top";
+    var n = document.createElement("span"); n.className = "name"; n.textContent = (i+1) + ". " + p.name;
+    var b = document.createElement("span"); b.className = "badge " + p.label.cls;
+    b.textContent = fmt(p.avg) + " Мбит/с · " + p.label.text;
+    top.appendChild(n); top.appendChild(b);
+    var m = document.createElement("div"); m.className = "meta";
+    m.textContent = "Замеров: " + p.speeds.length + " (" +
+      p.speeds.map(function(s){return fmt(s.v) + " " + s.t;}).join(", ") + ")";
+    d.appendChild(top); d.appendChild(m); list.appendChild(d);
+  });
+}
+
+function addMeasure(){
+  var err = document.getElementById("err");
+  var building = document.getElementById("building").value.trim();
+  var place = document.getElementById("place").value.trim();
+  var time = document.getElementById("time").value;
+  var raw = document.getElementById("speed").value.trim().replace(",", ".");
+  err.textContent = "";
+  if (!building || !place){ err.textContent = "Укажите корпус и место."; return; }
+  var v = Number(raw);
+  if (raw === "" || !isFinite(v) || v <= 0){
+    err.textContent = "Скорость должна быть числом больше 0. Замер не добавлен.";
+    return;
+  }
+  var name = building + ", " + place;
+  var key = name.toLowerCase();
+  if (!data[key]) data[key] = {name:name, speeds:[]};
+  data[key].speeds.push({v:v, t:time});
+  document.getElementById("speed").value = "";
+  render();
+}
+
+function genComplaint(){
+  var st = stats();
+  var out = document.getElementById("complaint");
+  if (!st.length){ out.value = "Сначала добавьте хотя бы один замер."; return; }
+  var bad = st.filter(function(p){return p.avg < 5;});
+  if (!bad.length){ out.value = "Мест со слабым интернетом (меньше 5 Мбит/с) не найдено. Жалоба не нужна."; return; }
+  var lines = ["Здравствуйте!", "",
+    "Студенты провели замеры скорости Wi-Fi. В следующих местах интернет работает слабо (средняя скорость меньше 5 Мбит/с):", ""];
+  bad.slice().reverse().forEach(function(p){
+    lines.push("— " + p.name + ": средняя скорость " + fmt(p.avg) + " Мбит/с, замеров: " + p.speeds.length);
+  });
+  lines.push("", "Просим проверить покрытие и качество сети в этих местах.", "Спасибо!");
+  out.value = lines.join("\n");
+}
+
+document.getElementById("add").addEventListener("click", addMeasure);
+document.getElementById("gen").addEventListener("click", genComplaint);
+document.getElementById("clear").addEventListener("click", function(){
+  data = {}; render();
+  document.getElementById("complaint").value = "";
+  document.getElementById("err").textContent = "";
+});
+document.getElementById("copy").addEventListener("click", function(){
+  var t = document.getElementById("complaint");
+  t.select();
+  try { navigator.clipboard.writeText(t.value); } catch(e) { try { document.execCommand("copy"); } catch(e2) {} }
+});
+document.getElementById("speed").addEventListener("keydown", function(e){ if (e.key === "Enter") addMeasure(); });
+render();
+</script>
+</body>
+</html>
